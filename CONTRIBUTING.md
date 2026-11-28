@@ -67,10 +67,10 @@ uvx ruff check --fix
 
 ## ⚡️ Run the server
 
-You can run the server with uvicorn:
+Start the API (chat UI, `/chat` and `/mcp`), it builds the index in `data/lancedb` first when it is missing:
 
 ```sh
-uv run --extra agent --env-file .env uvicorn src.sparql_llm.agent.main:app --host 0.0.0.0 --port 8000 --log-config logging.yml --reload
+uv run --extra agent --env-file .env sparql-llm serve --reload
 ```
 
 Run the MCP server only, with STDIO transport:
@@ -82,8 +82,17 @@ uv run sparql-llm
 With streamable HTTP transport:
 
 ```sh
-uv run sparql-llm --http
+uv run sparql-llm mcp --http
 ```
+
+Rebuild the index in `data/lancedb-tmp`, and replace `data/lancedb` with it if it has at least 80% of its documents (a running API uses it without restart), then show what it contains:
+
+```sh
+uv run sparql-llm index
+uv run sparql-llm info
+```
+
+> See all commands and options with `uv run sparql-llm --help`
 
 🫆 Start the MCP inspector:
 

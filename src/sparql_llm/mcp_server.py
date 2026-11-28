@@ -1,4 +1,3 @@
-import argparse
 import fcntl
 import json
 import pathlib
@@ -17,7 +16,6 @@ from typing_extensions import TypedDict
 
 from sparql_llm import __version__
 from sparql_llm.config import settings
-from sparql_llm.indexing.index_resources import endpoints_metadata, ensure_index
 from sparql_llm.loaders.sparql_info_loader import GENERAL_INFO_DOC_TYPE
 
 # Widget tools of other SIB resources are registered on the UniProt MCP Apps extension when imported
@@ -32,9 +30,9 @@ from sparql_llm.tools import (  # noqa: F401
 )
 from sparql_llm.tools.uniprot import READ_ONLY, add_uniprot_tools
 from sparql_llm.tools.uniprot import apps as uniprot_apps
-from sparql_llm.utils import logger, query_sparql
+from sparql_llm.utils import EndpointsMetadataManager, logger, query_sparql
 from sparql_llm.validate_sparql import validate_sparql
-from sparql_llm.vectordb import search_docs
+from sparql_llm.vectordb import metadata_file, search_docs
 
 # What are the rat orthologs of the human TP53?
 # TODO: MCP integrated https://github.com/modelcontextprotocol/python-sdk/pull/1007
@@ -47,6 +45,9 @@ SPARQL_QUERY_GUIDELINES = """## SPARQL Query Guidelines
 """
 
 MAX_RESULT_ROWS = 50
+
+# Prefixes and classes schema of the endpoints used to validate queries, stored with the index
+endpoints_metadata = EndpointsMetadataManager(settings.endpoints, metadata_file())
 
 EXAMPLES_DOC_TYPE = "SPARQL endpoints query examples"
 CLASSES_SCHEMA_DOC_TYPE = "SPARQL endpoints classes schema"
@@ -208,9 +209,6 @@ def get_mcp_app(enable_resources_info_tool: bool = True, enable_uniprot_tools: b
         add_uniprot_tools(mcp)
     if settings.mcp_logs_filepath:
         pathlib.Path(settings.mcp_logs_filepath).parent.mkdir(parents=True, exist_ok=True)
-
-    # Build the index when missing. In prod with multiple workers, auto_init should be False to avoid race conditions
-    ensure_index()
 
     # potential_entities: Potential entities and instances of classes
 
@@ -374,32 +372,6 @@ def to_resource_info(doc: dict[str, Any]) -> ResourceInfo:
         info["endpoint_url"] = doc["endpoint_url"]
     return info
 
-
-def cli() -> None:
-    """Run the MCP server with appropriate transport."""
-    parser = argparse.ArgumentParser(
-        description=f"A Model Context Protocol (MCP) server for the SPARQL endpoints of the {settings.app_org}."
-    )
-    parser.add_argument("--http", action="store_true", help="Use Streamable HTTP transport")
-    parser.add_argument("--port", type=int, default=8888, help="Port to run the server on")
-    # parser.add_argument("settings_filepath", type=str, nargs="?", default="sparql-mcp.json", help="Path to settings file")
-    args = parser.parse_args()
-    mcp = get_mcp_app(enable_uniprot_tools=settings.enable_uniprot_tools)
-    # settings = Settings.from_file(args.settings_filepath)
-    if args.http:
-        mcp.run(
-            transport="streamable-http",
-            port=args.port,
-            stateless_http=True,
-            json_response=True,
-            transport_security=get_transport_security(),
-        )
-    else:
-        mcp.run()
-
-
-# if __name__ == "__main__":
-#     cli()
 
 # PROMPT_TOOL_SPARQL = (
 #     "Formulate a precise SPARQL query to access specific biological data and answer the user's question.\n\n"

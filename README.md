@@ -117,6 +117,8 @@ In your VSCode `mcp.json` you should have the following:
 uvx sparql-llm
 ```
 
+> The index of the SPARQL endpoints is built in `data/lancedb` (relative to the working directory) at first start, it takes a few minutes. Change its location with the `LANCEDB_PATH` env variable.
+
 Optionally you can provide the path to a custom settings JSON file to configure the server (e.g. the list of endpoints that will be indexed and available through the server), see the [`Settings` class](https://github.com/sib-swiss/sparql-llm/blob/main/src/sparql_llm/config.py) for detailed available settings.
 
 Example settings file for your MCP server deployment:
@@ -353,13 +355,17 @@ Requirements: Docker, nodejs (to build the frontend), and optionally [`uv`](http
    docker compose -f compose.prod.yml up
    ```
 
-   Then run the indexing script manually from within the container to index the SPARQL endpoints (need to do it once):
+   The API container runs `sparql-llm serve`: it builds the index of the SPARQL endpoints in `data/lancedb` when it is missing (or built with another embedding model), once, before starting the API workers.
+
+   To update the index (e.g. after changes to the endpoints metadata) without downtime, run the `indexer` service (only run on demand, with the `indexer` profile) while the API is running:
 
    ```sh
-   docker compose -f compose.prod.yml exec api uv run src/sparql_llm/indexing/index_resources.py
+   docker compose -f compose.prod.yml run --rm indexer
    ```
 
-   > All data from the containers are stored persistently in the `data` folder (e.g. LanceDB index, embedding models and endpoints metadata)
+   It runs `sparql-llm index`: a new index is built in `data/lancedb-tmp`, and if it has at least 80% of the documents of the current index, it replaces `data/lancedb`. The running API uses the new index and its endpoints metadata without restart. Otherwise the current index is kept and the command fails. Check what the index contains with `docker compose -f compose.prod.yml run --rm indexer info`.
+
+   > All data from the containers are stored persistently in the `data` folder: LanceDB index (with the endpoints metadata used to validate queries), embedding models and logs
 
    > Conversations are logged in `data/logs/requests.jsonl`, one JSON line per request (group lines on `sessionId` to rebuild multi-turn conversations): full messages, steps, generated SPARQL query, tokens, cost and runtime. Those logs can be explored with [chat-logs-viewer](https://github.com/sib-swiss/chat-logs-viewer). Change the path with the `REQUESTS_LOGS_FILEPATH` env variable.
 

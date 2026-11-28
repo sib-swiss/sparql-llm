@@ -1,24 +1,32 @@
+x-dns: &dns
+  # Required for podman-compose to resolve DNS properly
+  dns:
+    - 10.0.16.2
+    - 10.0.16.3
+    - 8.8.8.8
+    - 1.1.1.1
+
 services:
 
   api:
+    <<: *dns
     extends:
       file: compose.yml
       service: api
-    # Required for podman-compose to resolve DNS properly
-    dns:
-      - 10.0.16.2
-      - 10.0.16.3
-      - 8.8.8.8
-      - 1.1.1.1
     ports:
       - 80:8000
-    environment:
-      - AUTO_INIT=false
+    # environment:
       # - DEFAULT_LLM_MODEL=openrouter/openai/gpt-5.1
       # - DEFAULT_LLM_MODEL=openrouter/mistralai/mistral-large
       # - DEFAULT_LLM_MODEL=openrouter/anthropic/claude-sonnet-4.5
       # - DEFAULT_LLM_MODEL=openai/gpt-4o-mini
-    # entrypoint: ["uv", "run", "uvicorn", "src.sparql_llm.agent.main:app", "--host", "0.0.0.0", "--port", "80", "--reload", "--log-config", "logging.yml"]
+
+  indexer:
+    <<: *dns
+    extends:
+      file: compose.yml
+      service: indexer
+    profiles: [indexer]
 
 # NOTE: some podman commands for debugging issues with podman compose networking
 # podman-compose down && podman network prune -f

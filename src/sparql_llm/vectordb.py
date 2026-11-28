@@ -7,6 +7,7 @@ Reciprocal Rank Fusion. Embeddings are computed locally with fastembed (ONNX, no
 
 import time
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 import lancedb
@@ -63,24 +64,35 @@ class Entity(LanceModel):
 
 
 @cache
-def db() -> lancedb.DBConnection:
-    return lancedb.connect(settings.lancedb_path)
+def db(path: str | None = None) -> lancedb.DBConnection:
+    """Connection to the index in `path` (default: the current index). Tables are opened at each search, so the API
+    uses a new index moved in place of the current one without restart"""
+    return lancedb.connect(path or settings.lancedb_path)
 
 
-def count_docs() -> int:
+def metadata_file(path: str | None = None) -> Path:
+    """Endpoints metadata (prefixes and classes schema used to validate queries), stored with the index it was built
+    with, so they are swapped together"""
+    return Path(path or settings.lancedb_path) / "endpoints_metadata.json"
+
+
+def count_docs(path: str | None = None) -> int:
     """Number of documents in the index, 0 when it does not exist"""
-    return db().open_table(settings.docs_table).count_rows() if settings.docs_table in db().list_tables().tables else 0
+    conn = db(path)
+    return conn.open_table(settings.docs_table).count_rows() if settings.docs_table in conn.list_tables().tables else 0
 
 
-def index_model() -> str | None:
+def index_model(path: str | None = None) -> str | None:
     """Embedding model the index was built with, None when it does not exist"""
-    if settings.docs_table not in db().list_tables().tables:
+    conn = db(path)
+    if settings.docs_table not in conn.list_tables().tables:
         return None
-    return getattr(db().open_table(settings.docs_table).embedding_functions["vector"].function, "name", None)
+    return getattr(conn.open_table(settings.docs_table).embedding_functions["vector"].function, "name", None)
 
 
-def index_docs(docs: list[Document]) -> None:
-    """(Re)create the index with the given documents, embedded by LanceDB, and their full-text search index"""
+def index_docs(docs: list[Document], path: str | None = None) -> None:
+    """(Re)create the index at `path` (defaults to the current index) with the given documents, embedded by LanceDB,
+    and their full-text search index"""
     start = time.time()
     logger.info(f"Generating embeddings for {len(docs)} documents with {settings.embedding_model}")
     rows = [
@@ -93,10 +105,10 @@ def index_docs(docs: list[Document]) -> None:
         }
         for doc in docs
     ]
-    table = db().create_table(settings.docs_table, schema=Doc, mode="overwrite")
+    table = db(path).create_table(settings.docs_table, schema=Doc, mode="overwrite")
     table.add(rows)
     table.create_fts_index("question", replace=True)
-    logger.info(f"Indexed {len(rows)} documents in {settings.lancedb_path} in {time.time() - start:.1f}s")
+    logger.info(f"Indexed {len(rows)} documents in {path or settings.lancedb_path} in {time.time() - start:.1f}s")
 
 
 def search_docs(queries: list[str], where: str | None = None, limit: int | None = None) -> list[dict[str, Any]]:
@@ -104,7 +116,7 @@ def search_docs(queries: list[str], where: str | None = None, limit: int | None 
     deduplicated by their answer (or question when they have none), in the order of the queries. The RRF score of each
     document is in `_relevance_score`"""
     if not count_docs():
-        raise LookupError("The index is empty, build it with `uv run python -m sparql_llm.indexing.index_resources`")
+        raise LookupError("The index is empty, build it with `sparql-llm index`")
     table = db().open_table(settings.docs_table)
     results: dict[str, dict[str, Any]] = {}
     for query in queries:

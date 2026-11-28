@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -196,51 +197,63 @@ def query_sparql(
 
 
 class EndpointsMetadataManager:
-    """Lazy-loading manager for endpoints metadata."""
+    """Lazy-loading manager for endpoints metadata, cached in a JSON file. Reloaded when the file is replaced, e.g. by
+    a new index moved in place of the current one while the API is running"""
 
-    def __init__(self, endpoints: list[SparqlEndpointLinks], auto_init: bool = True) -> None:
+    def __init__(
+        self, endpoints: list[SparqlEndpointLinks], metadata_file: Path | str = ENDPOINTS_METADATA_FILE
+    ) -> None:
         self._endpoints = endpoints
+        self._file = Path(metadata_file)
         self._prefixes_map: dict[str, str] = {}
         self._void_dict: EndpointsSchemaDict = {}
-        self._initialized = False
-        if auto_init:
-            logger.info("Auto-initializing endpoints metadata...")
-            self._ensure_loaded()
+        self._loaded_mtime: float | None = None
 
     def _ensure_loaded(self) -> None:
-        """Load metadata if not already loaded."""
-        if self._initialized:
-            return
-        # Try loading from file first
+        """Load the metadata from the file when not loaded yet or when the file changed, fetch it when missing"""
         try:
-            with open(ENDPOINTS_METADATA_FILE) as f:
+            mtime: float | None = self._file.stat().st_mtime
+        except OSError:
+            mtime = None
+        if self._loaded_mtime is not None and mtime in (self._loaded_mtime, None):
+            return
+        try:
+            with open(self._file) as f:
                 data = json.load(f)
-                self._prefixes_map = data.get("prefixes_map", {})
-                self._void_dict = data.get("classes_schema", {})
-                if self._prefixes_map and self._void_dict:
-                    logger.info(
-                        f"💾 Loaded endpoints metadata from {ENDPOINTS_METADATA_FILE.resolve()} "
-                        f"for {len(self._void_dict)} endpoints"
-                    )
-                    self._initialized = True
-                    return
+            if data.get("prefixes_map") and data.get("classes_schema"):
+                self._prefixes_map, self._void_dict = data["prefixes_map"], data["classes_schema"]
+                self._loaded_mtime = mtime
+                logger.info(
+                    f"💾 Loaded endpoints metadata from {self._file.resolve()} for {len(self._void_dict)} endpoints"
+                )
+                return
         except Exception as e:
-            logger.debug(f"Could not load metadata from {ENDPOINTS_METADATA_FILE}: {e}")
+            logger.debug(f"Could not load metadata from {self._file}: {e}")
+        if self._loaded_mtime is None:
+            self.refresh()
 
+    def refresh(self) -> None:
+        """Fetch the metadata from the endpoints and cache it, the file is replaced atomically so running APIs never
+        read a partial file"""
         logger.info(f"Fetching metadata for {len(self._endpoints)} endpoints...")
+        void_dict: EndpointsSchemaDict = {}
+        prefixes_map: dict[str, str] = {}
         for endpoint in self._endpoints:
             logger.info(f"Fetching {endpoint['endpoint_url']} metadata...")
-            self._void_dict[endpoint["endpoint_url"]] = get_schema_for_endpoint(
+            void_dict[endpoint["endpoint_url"]] = get_schema_for_endpoint(
                 endpoint["endpoint_url"], endpoint.get("void_file")
             )
-            self._prefixes_map = get_prefixes_for_endpoint(
-                endpoint["endpoint_url"], endpoint.get("examples_file"), self._prefixes_map
+            prefixes_map = get_prefixes_for_endpoint(
+                endpoint["endpoint_url"], endpoint.get("examples_file"), prefixes_map
             )
-        # Cache to JSON file
-        with open(ENDPOINTS_METADATA_FILE, "w") as f:
-            json.dump({"prefixes_map": self._prefixes_map, "classes_schema": self._void_dict}, f, indent=2)
-        self._initialized = True
-        logger.info(f"💾 Cached endpoints metadata to {ENDPOINTS_METADATA_FILE.resolve()}")
+        self._file.parent.mkdir(parents=True, exist_ok=True)
+        tmp_file = self._file.with_suffix(f".{os.getpid()}.tmp")
+        with open(tmp_file, "w") as f:
+            json.dump({"prefixes_map": prefixes_map, "classes_schema": void_dict}, f, indent=2)
+        tmp_file.replace(self._file)
+        self._prefixes_map, self._void_dict = prefixes_map, void_dict
+        self._loaded_mtime = self._file.stat().st_mtime
+        logger.info(f"💾 Cached endpoints metadata to {self._file.resolve()}")
 
     @property
     def prefixes_map(self) -> dict[str, str]:
@@ -253,8 +266,3 @@ class EndpointsMetadataManager:
         """Get endpoints VoID schema dict, loading lazily if needed."""
         self._ensure_loaded()
         return self._void_dict or {}
-
-    # def reset(self) -> None:
-    #     """Reset cached metadata (useful for re-initialization after init_vectordb)."""
-    #     self._prefixes_map = {}
-    #     self._void_dict = {}

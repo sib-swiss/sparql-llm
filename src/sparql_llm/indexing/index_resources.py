@@ -1,4 +1,9 @@
-import logging
+"""Index the SPARQL endpoints documents (query examples, classes schemas, resources information) in LanceDB, with the
+endpoints metadata used to validate queries. Run with `sparql-llm index`."""
+
+import shutil
+import time
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -11,13 +16,14 @@ from sparql_llm import SparqlExamplesLoader, SparqlInfoLoader, SparqlVoidShapesL
 from sparql_llm.config import SparqlEndpointLinks, settings
 from sparql_llm.loaders.sparql_info_loader import GENERAL_INFO_DOC_TYPE
 from sparql_llm.utils import EndpointsMetadataManager, logger
-from sparql_llm.vectordb import count_docs, index_docs, index_model
+from sparql_llm.vectordb import count_docs, index_docs, index_model, metadata_file
 
 SCHEMA = Namespace("http://schema.org/")
 
-
-# Global instance, metadata loads lazily on first property access
-endpoints_metadata = EndpointsMetadataManager(settings.endpoints, settings.auto_init)
+# The new index replaces the current one only if it has at least this ratio of its documents
+MIN_SIZE_RATIO = 0.8
+# Seconds to let searches started on the previous index finish before deleting it
+SWAP_GRACE_SECONDS = 10
 
 
 def load_schemaorg_description(endpoint: SparqlEndpointLinks) -> list[Document]:
@@ -162,8 +168,8 @@ def load_expasy_resources_infos(file: str = "expasy_resources_metadata.csv") -> 
     return docs
 
 
-def init_vectordb() -> None:
-    """Initialize the vectordb with example queries and ontology descriptions from the SPARQL endpoints."""
+def load_docs(prefixes_map: dict[str, str]) -> list[Document]:
+    """Load the documents to index: example queries, classes schemas and general information about the endpoints"""
     docs: list[Document] = []
 
     # Gets documents from the SPARQL endpoints
@@ -176,7 +182,7 @@ def init_vectordb() -> None:
 
         docs += SparqlVoidShapesLoader(
             endpoint["endpoint_url"],
-            prefix_map=endpoints_metadata.prefixes_map,
+            prefix_map=prefixes_map,
             void_file=endpoint.get("void_file"),
             examples_file=endpoint.get("examples_file"),
         ).load()
@@ -222,37 +228,66 @@ The UniProt consortium is headed by Alex Bateman, Alan Bridge and Cathy Wu, supp
         except Exception as _e:
             print(f"Skipping loading resources metadata from {settings.resources_metadata_file}")
 
-    index_docs(docs)
+    return docs
+
+
+def build_index(path: str | None = None) -> None:
+    """Fetch the endpoints metadata and documents, and (re)build the index in `path` (default: the current index)"""
+    path = path or settings.lancedb_path
+    metadata = EndpointsMetadataManager(settings.endpoints, metadata_file(path))
+    metadata.refresh()
+    index_docs(load_docs(metadata.prefixes_map), path)
+
+
+def reindex(min_ratio: float = MIN_SIZE_RATIO) -> None:
+    """Build a new index alongside the current one, and replace the current one with it if it is healthy: at least
+    `min_ratio` times its documents. A running API uses the new index and its endpoints metadata without restart"""
+    index = Path(settings.lancedb_path)
+    new_index, old_index = index.with_name(f"{index.name}-tmp"), index.with_name(f"{index.name}-old")
+    shutil.rmtree(new_index, ignore_errors=True)
+    logger.info(f"📊 Building the new index in {new_index}...")
+    build_index(str(new_index))
+
+    # Checked first, connecting to a missing index creates its folder
+    new_count, current_count = count_docs(str(new_index)), count_docs() if index.is_dir() else 0
+    logger.info(f"📄 New index: {new_count} documents · current index: {current_count} documents")
+    if not new_count or new_count < min_ratio * current_count:
+        shutil.rmtree(new_index)
+        raise RuntimeError(
+            f"❌ The new index has less than {min_ratio} times the documents of the current index, keeping the current one"
+        )
+
+    # Tables not built here (e.g. entities) are moved to the new index, then the folders are swapped
+    for table in index.glob("*.lance"):
+        if not (new_index / table.name).exists():
+            table.rename(new_index / table.name)
+    shutil.rmtree(old_index, ignore_errors=True)
+    if index.exists():
+        index.rename(old_index)
+    new_index.rename(index)
+    logger.info(f"🔀 Replaced {index} with the new index")
+    if old_index.exists():
+        time.sleep(SWAP_GRACE_SECONDS)
+        shutil.rmtree(old_index)
+    logger.info("✅ Index updated")
 
 
 def ensure_index() -> None:
-    """Build the index when it is missing, empty, or built with another embedding model (or always with
-    `force_index`), kept otherwise. Never built with `auto_init` false, e.g. with multiple workers that would all
-    build it"""
+    """Build the index when it is missing, empty, or built with another embedding model. Errors are logged, so the
+    servers still start: the search tools return an error until the index is built"""
     try:
-        docs_count = count_docs()
         model = index_model()
         if model and model != settings.embedding_model:
             logger.info(f"Index built with {model}, rebuilding it with {settings.embedding_model}")
-        if settings.auto_init and (settings.force_index or not docs_count or model != settings.embedding_model):
-            logger.info("📊 Building the index...")
-            init_vectordb()
-        elif not docs_count:
-            logger.warning(
-                f"⚠️ The index in {settings.lancedb_path} is empty, build it with:\n"
-                "uv run python -m sparql_llm.indexing.index_resources"
-            )
+        if not count_docs() or model != settings.embedding_model:
+            logger.info(f"📊 Building the index in {settings.lancedb_path}...")
+            build_index()
         else:
-            logger.info(f"✅ Using the index in {settings.lancedb_path} with {docs_count} documents")
+            # Fetched when missing from the index folder, e.g. index built by a previous version
+            _ = EndpointsMetadataManager(settings.endpoints, metadata_file()).prefixes_map
+            logger.info(f"✅ Using the index in {settings.lancedb_path} with {count_docs()} documents")
     except Exception as e:
-        # The server still starts, the search tools return an error until the index is built
         logger.error(f"⚠️ Error checking or building the index: {e}")
-
-
-if __name__ == "__main__":
-    # Show the indexing logs, the `sparql_llm` logger has no handler
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    init_vectordb()
 
 
 # # Not used anymore

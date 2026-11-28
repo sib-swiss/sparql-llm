@@ -125,7 +125,7 @@ It covers 4 collections: MEDLINE, PubMedCentral (PMC), Plazi treatments, and PMC
     ]
 
     # Embedded LanceDB vector store, searched with hybrid search (dense vectors and BM25 full-text search)
-    # ⚠️ changing the embedding model requires to reindex the data, done at startup when `auto_init` is true
+    # ⚠️ changing the embedding model requires to reindex the data, done by `sparql-llm serve` when it changed
     lancedb_path: str = "data/lancedb"
     docs_table: str = "docs"
     entities_table: str = "entities"
@@ -135,10 +135,6 @@ It covers 4 collections: MEDLINE, PubMedCentral (PMC), Plazi treatments, and PMC
     embedding_model: str = "intfloat/multilingual-e5-large"
     # Downloaded embedding models, kept across restarts (fastembed only downloads a model missing from it)
     fastembed_cache_path: str = "data/fastembed"
-
-    force_index: bool = False
-    # Automatically initialize the vector store client, should be False when deploying in prod with multiple workers
-    auto_init: bool = True
 
     # Default settings for the agent that can be changed at runtime
     default_llm_model: str = "openrouter/openai/gpt-5.2"

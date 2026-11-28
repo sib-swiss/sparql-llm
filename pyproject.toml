@@ -106,7 +106,7 @@ Tracker = "https://github.com/sib-swiss/sparql-llm/issues"
 Source = "https://github.com/sib-swiss/sparql-llm"
 
 [project.scripts]
-sparql-llm = "sparql_llm.mcp_server:cli"
+sparql-llm = "sparql_llm.cli:main"
 
 ## TOOLS
 [tool.hatch.version]

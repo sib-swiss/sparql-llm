@@ -264,10 +264,11 @@ async def get_user_logs(logs_request: LogsRequest) -> JSONResponse:
 
 
 # Serve website built using vitejs
-templates = Jinja2Templates(directory="src/sparql_llm/agent/webapp")
+WEBAPP_DIR = pathlib.Path(__file__).parent / "webapp"
+templates = Jinja2Templates(directory=WEBAPP_DIR)
 app.mount(
     "/assets",
-    StaticFiles(directory="src/sparql_llm/agent/webapp/assets"),
+    StaticFiles(directory=WEBAPP_DIR / "assets"),
     name="static",
 )
 

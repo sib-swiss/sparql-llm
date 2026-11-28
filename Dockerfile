@@ -20,4 +20,6 @@ ENV WIDGETS_DIR='/app/widgets-dist'
 
 ENV PYTHONUNBUFFERED='1'
 EXPOSE 8000
-ENTRYPOINT ["uv", "run", "uvicorn", "src.sparql_llm.agent.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "6", "--log-config", "logging.yml"]
+# Builds the index when missing, then starts the API workers
+ENTRYPOINT ["uv", "run", "sparql-llm"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8000", "--workers", "6"]

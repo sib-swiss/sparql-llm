@@ -35,20 +35,25 @@ ssh_cmd() {
     ssh expasychat "echo '${sudo_pass}' | sudo -S -u podman bash -c 'export XDG_RUNTIME_DIR=/run/user/1001 ; cd /var/containers/podman/sparql-llm ; $1'"
 }
 
+
+
 if [ "$1" = "build" ]; then
     echo "📦️ Re-building"
     ssh_cmd "git pull ; podman-compose -f compose.prod.yml up --force-recreate --build -d"
 
 elif [ "$1" = "clean" ]; then
     echo "🧹 Cleaning up the index"
-    ssh_cmd "git pull ; podman-compose -f compose.prod.yml build ; podman-compose -f compose.prod.yml down ; rm -rf data/lancedb data/endpoints_metadata.json ; pkill -9 aardvark-dns 2>/dev/null || true ; rm -rf /run/user/1001/containers/networks/aardvark-dns ; podman-compose -f compose.prod.yml up --force-recreate -d"
+    ssh_cmd "git pull ; podman-compose -f compose.prod.yml build ; podman-compose -f compose.prod.yml down ; rm -rf data/lancedb data/lancedb-* data/endpoints_metadata.json ; pkill -9 aardvark-dns 2>/dev/null || true ; rm -rf /run/user/1001/containers/networks/aardvark-dns ; podman-compose -f compose.prod.yml up --force-recreate -d"
 
 elif [ "$1" = "logs" ]; then
     ssh_cmd "podman-compose -f compose.prod.yml logs api"
 
+elif [ "$1" = "down" ]; then
+    ssh_cmd "podman-compose -f compose.prod.yml down"
+
 elif [ "$1" = "index" ]; then
-    echo "🔎 Indexing endpoints"
-    ssh_cmd "podman-compose -f compose.prod.yml exec api uv run src/sparql_llm/indexing/index_resources.py"
+    echo "🔎 Re-indexing endpoints, swapped in the running API when healthy"
+    ssh_cmd "git pull ; podman-compose -f compose.prod.yml run --rm indexer"
 
 elif [ "$1" = "import-entities-index" ]; then
     echo "Import entities embeddings from adsicore which has GPU to generate them"
