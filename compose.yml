@@ -1,24 +1,14 @@
-x-app: &app
-  build: .
-  volumes:
-    # LanceDB index (with endpoints metadata), embedding models and logs
-    - ./data:/app/data
-    - ./src:/app/src
-  env_file:
-    - .env
-
 services:
 
   # Builds the index at start when missing, then starts the API
+  # Update the index without stopping the API with a one-off container: `docker compose run --rm api index`
+  # Other commands can be given, e.g. `docker compose run --rm api info`
   api:
-    <<: *app
+    build: .
+    volumes:
+      # LanceDB index, embedding models and produced logs
+      - ./data:/app/data
+      - ./src:/app/src
+    env_file:
+      - .env
     restart: unless-stopped
-
-  # Only run on demand, to update the index without stopping the API: docker compose run --rm indexer
-  # Other commands can be given, e.g. docker compose run --rm indexer info
-  indexer:
-    <<: *app
-    profiles: [indexer]
-    restart: "no"
-    entrypoint: ["uv", "run", "sparql-llm"]
-    command: ["index"]

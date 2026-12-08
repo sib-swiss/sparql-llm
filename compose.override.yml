@@ -5,11 +5,7 @@ services:
       - 8000:8000
     environment:
       - DEFAULT_LLM_MODEL=openrouter/openai/gpt-5.2
-      # - DEFAULT_LLM_MODEL=openrouter/openai/gpt-6.1-sol
-      # - DEFAULT_LLM_MODEL=openrouter/openai/gpt-6-luna
+      # - DEFAULT_LLM_MODEL=openrouter/openai/gpt-6.1-terra
       # - USE_TOOLS=true
-      # - DEFAULT_LLM_MODEL=openrouter/openai/gpt-5.2
-      # - DEFAULT_LLM_MODEL=openrouter/mistralai/mistral-large
-      # - DEFAULT_LLM_MODEL=openrouter/anthropic/claude-sonnet-4.5
     command: ["serve", "--host", "0.0.0.0"]
     # command: ["serve", "--host", "0.0.0.0", "--reload"]

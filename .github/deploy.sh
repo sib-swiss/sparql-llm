@@ -53,7 +53,7 @@ elif [ "$1" = "down" ]; then
 
 elif [ "$1" = "index" ]; then
     echo "🔎 Re-indexing endpoints, swapped in the running API when healthy"
-    ssh_cmd "git pull ; podman-compose -f compose.prod.yml run --rm indexer"
+    ssh_cmd "git pull ; podman-compose -f compose.prod.yml run --rm api index"
 
 elif [ "$1" = "import-entities-index" ]; then
     echo "Import entities embeddings from adsicore which has GPU to generate them"
@@ -71,10 +71,10 @@ elif [ "$1" = "netclean" ]; then
     echo "🔧 Cleaning up Podman network state and redeploying"
     ssh_cmd "git pull ; podman-compose -f compose.prod.yml down ; pkill -9 aardvark-dns ; rm -rf /run/user/1001/containers/networks/aardvark-dns ; podman-compose -f compose.prod.yml up -d"
 
-else
-    echo "🚀 Deploying"
-    # Clean up network state before deploying to avoid DNS issues
-    ssh_cmd "git pull ; podman-compose -f compose.prod.yml down ; pkill -9 aardvark-dns 2>/dev/null || true ; rm -rf /run/user/1001/containers/networks/aardvark-dns ; podman-compose -f compose.prod.yml up --force-recreate -d"
+# else
+#     echo "🚀 Deploying"
+#     # Clean up network state before deploying to avoid DNS issues
+#     ssh_cmd "git pull ; podman-compose -f compose.prod.yml down ; pkill -9 aardvark-dns 2>/dev/null || true ; rm -rf /run/user/1001/containers/networks/aardvark-dns ; podman-compose -f compose.prod.yml up --force-recreate -d"
 fi
 
 # See service that starts the podman-compose:

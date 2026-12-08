@@ -1,5 +1,5 @@
 # Bundle the MCP Apps widgets, git ignored
-FROM docker.io/library/node:24-slim AS widgets
+FROM docker.io/library/node:lts-trixie-slim AS widgets
 WORKDIR /app/widgets
 COPY widgets/package.json widgets/package-lock.json ./
 RUN npm ci --no-audit --no-fund

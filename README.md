@@ -357,13 +357,13 @@ Requirements: Docker, nodejs (to build the frontend), and optionally [`uv`](http
 
    The API container runs `sparql-llm serve`: it builds the index of the SPARQL endpoints in `data/lancedb` when it is missing (or built with another embedding model), once, before starting the API workers.
 
-   To update the index (e.g. after changes to the endpoints metadata) without downtime, run the `indexer` service (only run on demand, with the `indexer` profile) while the API is running:
+   To update the index (e.g. after changes to the endpoints metadata) without downtime, run the `index` command in a one-off `api` container while the API is running:
 
    ```sh
-   docker compose -f compose.prod.yml run --rm indexer
+   docker compose -f compose.prod.yml run --rm api index
    ```
 
-   It runs `sparql-llm index`: a new index is built in `data/lancedb-tmp`, and if it has at least 80% of the documents of the current index, it replaces `data/lancedb`. The running API uses the new index and its endpoints metadata without restart. Otherwise the current index is kept and the command fails. Check what the index contains with `docker compose -f compose.prod.yml run --rm indexer info`.
+   A new index is built in `data/lancedb-tmp`, and if it has at least 80% of the documents of the current index, it replaces `data/lancedb`. The running API uses the new index and its endpoints metadata without restart. Otherwise the current index is kept and the command fails. Check what the index contains with `docker compose -f compose.prod.yml run --rm api info`.
 
    > All data from the containers are stored persistently in the `data` folder: LanceDB index (with the endpoints metadata used to validate queries), embedding models and logs
 
